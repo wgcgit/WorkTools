@@ -40,6 +40,15 @@ export const api = {
   /** 视频转音频 */
   startConvert: (payload) => req('/jobs/convert', { method: 'POST', body: JSON.stringify(payload) }),
 
+  /** 视频压缩 */
+  startCompress: (payload) => req('/jobs/compress', { method: 'POST', body: JSON.stringify(payload) }),
+
+  /** 缩略图地址（子路径部署时也要跟着走） */
+  getThumbUrl: (jobId) => `${BASE}/thumbs/${encodeURIComponent(jobId)}`,
+
+  /** 任务列表（SSE 不回放快照，刷新页面后要单独拉一次） */
+  getJobs: () => req('/jobs'),
+
   /** 音视频文案提取 */
   startTranscribe: (payload) => req('/jobs/transcribe', { method: 'POST', body: JSON.stringify(payload) }),
 

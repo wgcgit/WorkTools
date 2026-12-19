@@ -116,6 +116,7 @@ async function drain() {
     emit(job)
 
     const result = await job.run({
+      id: job.id,
       signal: job.controller.signal,
       update: (patch) => patchJob(job, patch),
       setProgress: (p, stage) => patchJob(job, { progress: p, stage }),

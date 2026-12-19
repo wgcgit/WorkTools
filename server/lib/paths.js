@@ -106,6 +106,43 @@ export function uploadDir() {
   return dir
 }
 
+/** 缩略图目录（结果页的截图存在这里，不开放任意路径读取） */
+export function thumbsDir() {
+  const dir = path.join(os.homedir(), '.worktools', 'thumbs')
+  fs.mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+/**
+ * 清理过期的缩略图（默认 30 天前的 jpg）。
+ * 这个目录只增不减，不清理的话几年下来会堆一堆。
+ * @returns {string[]} 被清掉的路径
+ */
+export function thumbsCleanup({ maxAgeMs = 30 * 24 * 60 * 60 * 1000, now = Date.now(), baseDir } = {}) {
+  const base = baseDir || thumbsDir()
+  let entries = []
+  try {
+    entries = fs.readdirSync(base, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const removed = []
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    if (!/\.jpe?g$/i.test(entry.name)) continue
+    const target = path.join(base, entry.name)
+    try {
+      const stat = fs.statSync(target)
+      if (now - stat.mtimeMs < maxAgeMs) continue
+      fs.rmSync(target, { force: true })
+      removed.push(target)
+    } catch {
+      /* 清理失败不阻断主流程 */
+    }
+  }
+  return removed
+}
+
 /** 是否是拖拽上传的临时文件 */
 export function isUploadPath(p) {
   if (!p) return false

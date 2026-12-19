@@ -7,6 +7,14 @@ import os from 'node:os'
  */
 
 const MEDIA_FILTER = '媒体文件|*.mp4;*.mov;*.mkv;*.avi;*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg;*.wma|所有文件|*.*'
+const VIDEO_FILTER = '视频文件|*.mp4;*.mov;*.mkv;*.avi;*.webm;*.m4v|所有文件|*.*'
+const AUDIO_FILTER = '音频文件|*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg;*.wma|所有文件|*.*'
+
+/**
+ * 命名 filter → PowerShell 过滤串。
+ * 前端只传名字（'video' / 'audio' / 'media'），不碰平台细节。
+ */
+const FILTERS = { media: MEDIA_FILTER, video: VIDEO_FILTER, audio: AUDIO_FILTER }
 
 function runPowerShell(script) {
   return new Promise((resolve) => {
@@ -29,12 +37,13 @@ function runPowerShell(script) {
 }
 
 /** 弹出文件选择框，返回选中的路径数组（取消返回空数组） */
-export async function pickFiles({ filter = MEDIA_FILTER, multiple = true } = {}) {
+export async function pickFiles({ filter = 'media', multiple = true } = {}) {
+  const filterString = FILTERS[filter] || MEDIA_FILTER
   const script = `
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.OpenFileDialog
-$d.Filter = '${filter}'
+$d.Filter = '${filterString}'
 $d.Multiselect = ${multiple ? '$true' : '$false'}
 $d.Title = '选择要处理的媒体文件'
 if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {

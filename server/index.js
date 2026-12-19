@@ -10,7 +10,8 @@ import settingsRoutes from './routes/settings.js'
 import termsRoutes from './routes/terms.js'
 import uploadRoutes from './routes/upload.js'
 import filesRoutes from './routes/files.js'
-import { cleanupStaleTemp } from './lib/paths.js'
+import thumbsRoutes from './routes/thumbs.js'
+import { cleanupStaleTemp, thumbsCleanup } from './lib/paths.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
@@ -32,6 +33,7 @@ export function createApp({ serveStatic = true } = {}) {
   app.use('/api/terms', termsRoutes)
   app.use('/api/upload', uploadRoutes)
   app.use('/api/files', filesRoutes)
+  app.use('/api/thumbs', thumbsRoutes)
 
   // 生产环境：同进程托管构建好的前端
   const dist = path.join(ROOT, 'dist')
@@ -68,6 +70,11 @@ if (isMain) {
   const removed = cleanupStaleTemp()
   if (removed.length) {
     console.log(`[worktools] 已清理 ${removed.length} 处临时残留`)
+  }
+  // 缩略图目录只增不减，顺手清掉 30 天前的
+  const oldThumbs = thumbsCleanup()
+  if (oldThumbs.length) {
+    console.log(`[worktools] 已清理 ${oldThumbs.length} 张过期缩略图`)
   }
   createApp().listen(PORT, '0.0.0.0', () => {
     console.log(`[worktools] 本地服务已启动: http://127.0.0.1:${PORT}`)

@@ -2,10 +2,18 @@ import express from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
 import { enqueue, getJob, listJobs, cancelJob, subscribe, currentJob } from '../lib/jobs.js'
-import { convertToMp3, estimateSize, probe, isSilentOutput, isSilentLevel, QUALITY_PRESETS } from '../lib/ffmpeg.js'
-import { uniqueOutputPath, taskTempDir, rmDirSafe, isUploadPath, cleanupUpload } from '../lib/paths.js'
+import { convertToMp3, estimateSize, probe, isSilentOutput, isSilentLevel, QUALITY_PRESETS, compressVideo, extractThumb } from '../lib/ffmpeg.js'
+import { uniqueOutputPath, taskTempDir, rmDirSafe, isUploadPath, cleanupUpload, thumbsDir } from '../lib/paths.js'
 import { loadSettings } from '../config.js'
-import { extAllowed } from './media.js'
+import { extAllowed, extAllowedVideo } from './media.js'
+import {
+  kbpsToKBps,
+  kbPerSecToKbps,
+  clampVideoBitrateKBps,
+  targetWidth,
+  targetHeight,
+  audioBitrateFor
+} from '../../shared/compress.js'
 import os from 'node:os'
 
 const router = express.Router()
@@ -134,6 +142,134 @@ router.post('/convert', async (req, res) => {
             // 纯静音轨：文件照留，但明确提示一声
             silent,
             warning: silent ? '这个文件的音轨是静音，输出里没有有效声音' : null
+          }
+        } finally {
+          rmDirSafe(tempDir)
+          if (isUploadPath(src)) cleanupUpload(src)
+        }
+      }
+    })
+    res.json(job)
+  } catch (err) {
+    res.status(err.code === 'QUEUE_FULL' ? 429 : 500).json({ error: err.message })
+  }
+})
+
+/** 视频压缩 */
+router.post('/compress', async (req, res) => {
+  const { path: src, width, bitrateKBps, outputDir } = req.body || {}
+  if (!src) return res.status(400).json({ error: '缺少文件路径' })
+  if (!extAllowedVideo(src)) return res.status(400).json({ error: '不支持的文件格式' })
+
+  const settings = loadSettings()
+  const targetDir = outputTargetDir(src, outputDir, settings)
+
+  try {
+    let meta = null
+    const job = enqueue({
+      type: 'compress',
+      app: 'video-compress',
+      validate: async ({ update }) => {
+        const info = await probe(src)
+        if (!info.hasVideo) {
+          const err = new Error('这个文件里没有视频轨，换一个带画面的文件')
+          err.code = 'NO_VIDEO'
+          throw err
+        }
+        meta = { info }
+        update({ meta: { name: info.name, duration: info.duration, size: info.size } })
+      },
+      run: async ({ id, signal, setProgress, setMessage }) => {
+        const info = meta?.info
+        if (!info) throw new Error('文件无法解析，可能已损坏或受保护')
+
+        // 分辨率：宽度是「意图」，这里按规格重算成生效值（宽高都必须是偶数）
+        const displayW = info.displayWidth || info.videoWidth
+        const displayH = info.displayHeight || info.videoHeight
+        const wantWidth = Number.isFinite(Number(width)) && Number(width) > 0 ? Number(width) : displayW
+        const outW = targetWidth(wantWidth, displayW)
+        const outH = targetHeight(outW, displayW, displayH)
+
+        // 码率：请求的是 KB/s（界面单位），ffmpeg 用 kbps
+        const sourceKBps = kbpsToKBps(info.videoBitrateKbps)
+        const wantKBps = Number.isFinite(Number(bitrateKBps)) && Number(bitrateKBps) > 0
+          ? Number(bitrateKBps)
+          : sourceKBps
+        const videoKbps = kbPerSecToKbps(clampVideoBitrateKBps(wantKBps))
+        const audioKbps = audioBitrateFor(info.audioBitrateKbps, info.hasAudio)
+
+        // 落盘位置：默认与源文件同目录
+        const dir = targetDir || path.dirname(src)
+        const stem = path.basename(src, path.extname(src))
+        // 扩展名要一起传进去，否则带点的源名会被截成 v1.mp4
+        const finalOut = uniqueOutputPath(path.join(dir, `${stem}_压缩.mp4`), '.mp4')
+
+        const tempDir = taskTempDir('compress-' + Date.now())
+        const tempOut = path.join(tempDir, 'out.mp4')
+        try {
+          setMessage('压缩中')
+          await compressVideo({
+            src,
+            out: tempOut,
+            width: outW,
+            height: outH,
+            videoKbps,
+            audioKbps,
+            hasAudio: info.hasAudio,
+            videoStreamIndex: info.videoStreamIndex,
+            audioStreamIndex: info.audioStreamIndex,
+            duration: info.duration || 0,
+            signal,
+            onProgress: (p) => setProgress(p, '压缩中')
+          })
+
+          // 原子落盘：临时目录 → 目标位置
+          fs.mkdirSync(path.dirname(finalOut), { recursive: true })
+          try {
+            fs.renameSync(tempOut, finalOut)
+          } catch (err) {
+            // 临时目录在 C 盘、源在 D 盘时跨卷 rename 会抛 EXDEV，退回拷贝
+            if (err.code !== 'EXDEV') throw err
+            try {
+              fs.copyFileSync(tempOut, finalOut)
+            } catch (copyErr) {
+              // 别在用户目录里留半截文件
+              try { fs.rmSync(finalOut, { force: true }) } catch { /* ignore */ }
+              throw copyErr
+            }
+          }
+
+          // 结果一律取产物实测值，不回显请求参数
+          let size = 0
+          try { size = fs.statSync(finalOut).size } catch { size = 0 }
+          let outInfo = null
+          try { outInfo = await probe(finalOut) } catch { outInfo = null }
+
+          // 截图从最终产物抽（临时文件马上会被删），失败不算压缩失败
+          const thumbOk = await extractThumb({
+            src: finalOut,
+            out: path.join(thumbsDir(), `${id}.jpg`),
+            at: info.duration >= 1 ? 1 : 0
+          })
+          if (!thumbOk) setMessage('压缩完成，但没能截出预览图')
+
+          return {
+            outputPath: finalOut,
+            outputName: path.basename(finalOut),
+            size,
+            width: outInfo?.videoWidth || outW,
+            height: outInfo?.videoHeight || outH,
+            bitrateKBps: outInfo?.videoBitrateKbps
+              ? kbpsToKBps(outInfo.videoBitrateKbps)
+              : clampVideoBitrateKBps(wantKBps),
+            duration: outInfo?.duration || info.duration || 0,
+            source: {
+              width: displayW,
+              height: displayH,
+              bitrateKBps: sourceKBps,
+              size: info.size || 0,
+              duration: info.duration || 0
+            }
           }
         } finally {
           rmDirSafe(tempDir)

@@ -14,7 +14,8 @@ function ArrowIcon() {
 
 const APP_LABELS = {
   'video-to-audio': '视频转音频',
-  'audio-to-text': '音视频文案提取'
+  'audio-to-text': '音视频文案提取',
+  'video-compress': '视频压缩'
 }
 
 export default function Home() {
