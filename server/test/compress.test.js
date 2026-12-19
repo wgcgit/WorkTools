@@ -11,7 +11,11 @@ import {
   audioBitrateFor,
   estimateBytes
 } from '../../shared/compress.js'
+import path from 'node:path'
+import os from 'node:os'
+import fs from 'node:fs'
 import { parseStreams, buildCompressArgs } from '../lib/ffmpeg.js'
+import { compressTargetDir, stripUploadPrefix, uploadDir, findOriginalFile } from '../lib/paths.js'
 
 describe('单位换算', () => {
   it('kb/s → KB/s 是 8.192 的倒数', () => {
@@ -201,5 +205,83 @@ Stream #0:1[0x1](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, mono, fltp
   it('样例 E：只有封面时没有视频流', () => {
     const { video } = parseStreams(sampleE)
     expect(video).toBe(null)
+  })
+})
+
+describe('产物落盘位置', () => {
+  const settings = {}
+
+  it('本机选的文件默认落在源视频同目录', () => {
+    expect(compressTargetDir('D:\\videos\\a.mp4', '', settings)).toBe('')
+  })
+
+  it('前端显式传的目录优先', () => {
+    expect(compressTargetDir('D:\\videos\\a.mp4', 'E:\\out', settings)).toBe('E:\\out')
+  })
+
+  it('视频压缩自己的默认目录生效（不受兄弟应用的 outputDir 影响）', () => {
+    const s = { compressOutputDir: 'E:\\compress', outputDir: 'F:\\other' }
+    expect(compressTargetDir('D:\\videos\\a.mp4', '', s)).toBe('E:\\compress')
+  })
+
+  it('拖拽上传的文件没有源目录，落到下载目录', () => {
+    const src = path.join(uploadDir(), '1710000000000-a.mp4')
+    expect(compressTargetDir(src, '', settings)).toBe(path.join(os.homedir(), 'Downloads'))
+  })
+
+  it('上传文件去掉时间戳前缀，用回原始文件名', () => {
+    expect(stripUploadPrefix('1710000000000-发布会.mp4')).toBe('发布会.mp4')
+    expect(stripUploadPrefix('发布会.mp4')).toBe('发布会.mp4')
+  })
+})
+
+describe('找回拖拽上传文件的原目录', () => {
+  it('找到唯一的同名同大小文件就返回它', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-find-'))
+    fs.mkdirSync(path.join(dir, '子目录'))
+    const target = path.join(dir, '子目录', '演示.mp4')
+    fs.writeFileSync(target, 'hello')
+    const found = await findOriginalFile('演示.mp4', 5, { roots: [dir] })
+    expect(found).toBe(target)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('同名但大小不同不算', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-find-'))
+    fs.writeFileSync(path.join(dir, '演示.mp4'), 'hello')
+    const found = await findOriginalFile('演示.mp4', 999, { roots: [dir] })
+    expect(found).toBe(null)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('多个候选不敢猜，返回 null', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-find-'))
+    fs.mkdirSync(path.join(dir, 'a'))
+    fs.mkdirSync(path.join(dir, 'b'))
+    fs.writeFileSync(path.join(dir, 'a', '演示.mp4'), 'hello')
+    fs.writeFileSync(path.join(dir, 'b', '演示.mp4'), 'hello')
+    const found = await findOriginalFile('演示.mp4', 5, { roots: [dir] })
+    expect(found).toBe(null)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('找不到就是 null', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-find-'))
+    const found = await findOriginalFile('没有这个.mp4', 1, { roots: [dir] })
+    expect(found).toBe(null)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+})
+
+describe('找回原目录的边界', () => {
+  it('搜索根目录互相嵌套时，同一个文件只算一次', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wt-find-'))
+    fs.mkdirSync(path.join(dir, '子目录'))
+    const target = path.join(dir, '子目录', '演示.mp4')
+    fs.writeFileSync(target, 'hello')
+    // 父目录和子目录同时作为搜索根（真实场景：家目录 + 桌面）
+    const found = await findOriginalFile('演示.mp4', 5, { roots: [dir, path.join(dir, '子目录')] })
+    expect(found).toBe(target)
+    fs.rmSync(dir, { recursive: true, force: true })
   })
 })

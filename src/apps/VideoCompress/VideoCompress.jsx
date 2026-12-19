@@ -39,10 +39,15 @@ export default function VideoCompress() {
   const [file, setFile] = useState(null)
   const [width, setWidth] = useState(0)
   const [bitrate, setBitrate] = useState(0)
+  // 用户手动拖过码率滑杆后，就以用户值为准，不再跟着分辨率自动变
+  const [bitrateTouched, setBitrateTouched] = useState(false)
   const [jobId, setJobId] = useState(null)
   const [restoredJob, setRestoredJob] = useState(null)
   const [error, setError] = useState('')
   const [outputDir, setOutputDir] = useState('')
+  // 本次会话临时找回的原目录（只对当前这个文件有效，不写进设置）
+  const [foundDir, setFoundDir] = useState('')
+  const [seeking, setSeeking] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [lastDone, setLastDone] = useState(null)
 
@@ -82,7 +87,7 @@ export default function VideoCompress() {
   useEffect(() => {
     api
       .getSettings()
-      .then((s) => setOutputDir(s?.outputDir || ''))
+      .then((s) => setOutputDir(s?.compressOutputDir || ''))
       .catch(() => {})
   }, [])
 
@@ -100,27 +105,36 @@ export default function VideoCompress() {
     if (!info) return null
     const displayW = info.displayWidth || info.videoWidth || 0
     const displayH = info.displayHeight || info.videoHeight || 0
-    const sourceKBps = kbpsToKBps(info.videoBitrateKbps)
+    // 源比特率读不出来时（个别容器不给码率），按像素量估一个够用的默认值
+    const probed = kbpsToKBps(info.videoBitrateKbps)
+    const guessed = !probed && displayW ? Math.round((displayW * displayH) / 1000) : 0
+    const sourceKBps = probed || guessed
     const outW = targetWidth(width, displayW)
     const outH = targetHeight(outW, displayW, displayH)
-    const effKBps = clampVideoBitrateKBps(bitrate)
+    // 码率没手动调过时，跟随分辨率按像素比例联动（降分辨率 → 码率降 → 体积降）
+    const scale = displayW ? outW / displayW : 1
+    const autoKBps = sourceKBps * scale
+    const effKBps = clampVideoBitrateKBps(bitrateTouched ? bitrate : autoKBps)
     const audioKbps = audioBitrateFor(info.audioBitrateKbps, info.hasAudio)
     return {
       displayW,
       displayH,
       sourceKBps,
+      bitrateUnknown: !probed,
       outW,
       outH,
+      autoKBps,
       effKBps,
       estimate: estimateBytes(effKBps, audioKbps, info.duration)
     }
-  }, [info, width, bitrate])
+  }, [info, width, bitrate, bitrateTouched])
 
   const handleSelect = async (picked) => {
     setError('')
     setLastDone(null)
     setFile(null)
     setJobId(null)
+    setFoundDir('')
     try {
       const probed = await api.probe(picked.path)
       if (!probed.hasVideo) {
@@ -131,8 +145,24 @@ export default function VideoCompress() {
       setFile({ ...picked, info: probed })
       setWidth(displayW)
       setBitrate(kbpsToKBps(probed.videoBitrateKbps))
+      setBitrateTouched(false)
+      // 拖进来的文件浏览器不给真实路径，反查本机找找它原本在哪
+      if (picked.uploaded) findOrigin(picked)
     } catch (err) {
       setError(err.message || '文件无法解析，可能已损坏或受保护')
+    }
+  }
+
+  /** 拖拽上传的文件：按文件名+大小在本机常见目录里反查原位置 */
+  const findOrigin = async (picked) => {
+    setSeeking(true)
+    try {
+      const res = await api.findOrigin({ name: picked.name, size: picked.size })
+      if (res?.found && res.dir) setFoundDir(res.dir)
+    } catch {
+      /* 找不到就按默认走 */
+    } finally {
+      setSeeking(false)
     }
   }
 
@@ -144,7 +174,7 @@ export default function VideoCompress() {
         path: file.path,
         width: derived.outW,
         bitrateKBps: derived.effKBps,
-        outputDir
+        outputDir: foundDir || outputDir
       })
       setJobId(res.id)
       setRestoredJob(null)
@@ -165,6 +195,7 @@ export default function VideoCompress() {
     setJobId(null)
     setError('')
     setLastDone(null)
+    setFoundDir('')
   }
 
   const chooseOutputDir = async () => {
@@ -172,7 +203,8 @@ export default function VideoCompress() {
       const res = await api.pickDir({ title: '选择输出目录' })
       if (!res?.path) return
       setOutputDir(res.path)
-      await api.saveSettings({ outputDir: res.path })
+      setFoundDir('')
+      await api.saveSettings({ compressOutputDir: res.path })
     } catch (err) {
       setError(err.message)
     }
@@ -180,12 +212,15 @@ export default function VideoCompress() {
 
   const resetOutputDir = async () => {
     setOutputDir('')
-    await api.saveSettings({ outputDir: '' }).catch(() => {})
+    setFoundDir('')
+    await api.saveSettings({ compressOutputDir: '' }).catch(() => {})
   }
 
   const busy = Boolean(job && ['queued', 'validating', 'running'].includes(job.status))
   const failed = Boolean(job && job.status === 'error')
   const tooSmall = Boolean(derived && derived.displayW && derived.displayW < 160)
+  // 生效的输出目录：本次找回的原目录优先于设置里的默认
+  const effectiveDir = foundDir || outputDir
 
   return (
     <AppShell
@@ -313,23 +348,39 @@ export default function VideoCompress() {
               min={0}
               max={Math.round(derived.sourceKBps) || 1}
               step={1}
-              value={bitrate}
+              value={bitrateTouched ? bitrate : Math.round(derived.autoKBps)}
               disabled={busy}
-              onChange={(e) => setBitrate(Number(e.target.value))}
+              onChange={(e) => {
+                setBitrate(Number(e.target.value))
+                setBitrateTouched(true)
+              }}
               aria-label="比特率"
             />
             <div className={styles.sliderFoot}>
               <span>0</span>
-              <span>{formatBitrate(derived.sourceKBps)} KB/s（原始）</span>
+              <span>
+                {derived.bitrateUnknown
+                  ? '原视频比特率读不出来，按分辨率估了个默认值'
+                  : `${formatBitrate(derived.sourceKBps)} KB/s（原始）`}
+              </span>
             </div>
-            <p className={styles.note}>拖动滑杆即时估算压缩后的大小，数值仅供参考。</p>
+            <p className={styles.note}>
+              {bitrateTouched
+                ? '码率以你设的值为准。'
+                : '码率跟着分辨率走：分辨率降一半，码率和预计体积跟着降一半。'}
+              {bitrateTouched && (
+                <button type="button" className={styles.bannerLink} onClick={() => setBitrateTouched(false)}>
+                  恢复自动
+                </button>
+              )}
+            </p>
           </div>
 
           {/* 输出目录 */}
           <div className={styles.fileRow}>
             <span className={styles.note}>
               {env.picker
-                ? `输出目录：${outputDir || '与源视频同目录（默认）'}`
+                ? `输出目录：${effectiveDir || '与源视频同目录（默认）'}`
                 : '输出目录：服务器上的固定目录，完成后可下载'}
             </span>
             {env.picker && (
@@ -337,7 +388,7 @@ export default function VideoCompress() {
                 <button type="button" className={styles.btnGhost} onClick={chooseOutputDir} disabled={busy}>
                   选择目录
                 </button>
-                {outputDir && (
+                {(outputDir || foundDir) && (
                   <button type="button" className={styles.btnGhost} onClick={resetOutputDir} disabled={busy}>
                     恢复默认
                   </button>
@@ -345,6 +396,16 @@ export default function VideoCompress() {
               </span>
             )}
           </div>
+
+          {file.uploaded && (
+            <p className={styles.note}>
+              {seeking
+                ? '正在找这个文件原本的目录…'
+                : foundDir
+                  ? `找到了，它原本在 ${foundDir}，产物就放那儿。`
+                  : '拖进来的文件浏览器拿不到它原来的目录，产物只能落在「下载」文件夹。点「选择文件」用系统对话框挑一次，就会落在原视频旁边。'}
+            </p>
+          )}
 
           {failed && (
             <div className={styles.errorInline}>

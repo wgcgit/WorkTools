@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { enqueue, getJob, listJobs, cancelJob, subscribe, currentJob } from '../lib/jobs.js'
 import { convertToMp3, estimateSize, probe, isSilentOutput, isSilentLevel, QUALITY_PRESETS, compressVideo, extractThumb } from '../lib/ffmpeg.js'
-import { uniqueOutputPath, taskTempDir, rmDirSafe, isUploadPath, cleanupUpload, thumbsDir } from '../lib/paths.js'
+import { uniqueOutputPath, taskTempDir, rmDirSafe, isUploadPath, cleanupUpload, thumbsDir, compressTargetDir, stripUploadPrefix } from '../lib/paths.js'
 import { loadSettings } from '../config.js'
 import { extAllowed, extAllowedVideo } from './media.js'
 import {
@@ -162,7 +162,7 @@ router.post('/compress', async (req, res) => {
   if (!extAllowedVideo(src)) return res.status(400).json({ error: '不支持的文件格式' })
 
   const settings = loadSettings()
-  const targetDir = outputTargetDir(src, outputDir, settings)
+  const targetDir = compressTargetDir(src, outputDir, settings)
 
   try {
     let meta = null
@@ -200,7 +200,9 @@ router.post('/compress', async (req, res) => {
 
         // 落盘位置：默认与源文件同目录
         const dir = targetDir || path.dirname(src)
-        const stem = path.basename(src, path.extname(src))
+        // 上传的文件名带了时间戳前缀（防重名），产物名里去掉，用回原始文件名
+        let stem = path.basename(src, path.extname(src))
+        if (isUploadPath(src)) stem = stripUploadPrefix(stem)
         // 扩展名要一起传进去，否则带点的源名会被截成 v1.mp4
         const finalOut = uniqueOutputPath(path.join(dir, `${stem}_压缩.mp4`), '.mp4')
 

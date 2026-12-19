@@ -7,6 +7,8 @@ const pickFiles = vi.fn()
 const probe = vi.fn()
 const startCompress = vi.fn()
 const getJobs = vi.fn()
+const getSettings = vi.fn()
+const findOrigin = vi.fn()
 
 const { jobState } = vi.hoisted(() => ({ jobState: { current: {} } }))
 
@@ -14,9 +16,10 @@ vi.mock('../../../lib/api', () => ({
   api: {
     pickFiles: (...args) => pickFiles(...args),
     probe: (...args) => probe(...args),
+    findOrigin: (...args) => findOrigin(...args),
     startCompress: (...args) => startCompress(...args),
     getJobs: (...args) => getJobs(...args),
-    getSettings: () => Promise.resolve({ outputDir: '' }),
+    getSettings: (...args) => getSettings(...args),
     saveSettings: () => Promise.resolve({ ok: true }),
     cancelJob: () => Promise.resolve({ ok: true }),
     reveal: () => Promise.resolve({ ok: true }),
@@ -64,6 +67,10 @@ describe('VideoCompress', () => {
     probe.mockReset()
     startCompress.mockReset()
     getJobs.mockReset()
+    getSettings.mockReset()
+    findOrigin.mockReset()
+    findOrigin.mockResolvedValue({ found: false })
+    getSettings.mockResolvedValue({ outputDir: '', compressOutputDir: '' })
     getJobs.mockResolvedValue({ jobs: [] })
     jobState.current = {}
   })
@@ -105,6 +112,75 @@ describe('VideoCompress', () => {
     expect(payload.path).toBe('C:/a/发布会.mp4')
     expect(payload.width).toBe(1920)
     expect(payload.bitrateKBps).toBeCloseTo(976.5625, 3)
+  })
+
+  it('只调分辨率，码率与预估体积跟着变', async () => {
+    await pickVideo()
+    // 原视频 977 KB/s
+    expect(screen.getAllByText('977 KB/s').length).toBeGreaterThan(0)
+    const estBefore = screen.getByText('估算').parentElement.textContent
+    fireEvent.change(screen.getByLabelText('分辨率'), { target: { value: '960' } })
+    // 像素减半 → 码率减半 → 488 KB/s
+    await waitFor(() => expect(screen.getAllByText('488 KB/s').length).toBeGreaterThan(0))
+    // 体积也跟着变小
+    const estAfter = screen.getByText('估算').parentElement.textContent
+    expect(estAfter).not.toBe(estBefore)
+    expect(parseFloat(estAfter)).toBeLessThan(parseFloat(estBefore))
+  })
+
+  it('手动拖过码率后，以用户值为准，不再跟随分辨率', async () => {
+    await pickVideo()
+    fireEvent.change(screen.getByLabelText('比特率'), { target: { value: '300' } })
+    await waitFor(() => expect(screen.getAllByText('300 KB/s').length).toBeGreaterThan(0))
+    fireEvent.change(screen.getByLabelText('分辨率'), { target: { value: '960' } })
+    await waitFor(() => expect(screen.getAllByText('300 KB/s').length).toBeGreaterThan(0))
+    expect(screen.getByText('恢复自动')).toBeInTheDocument()
+  })
+
+  it('恢复自动后重新跟随分辨率', async () => {
+    await pickVideo()
+    fireEvent.change(screen.getByLabelText('比特率'), { target: { value: '300' } })
+    await waitFor(() => expect(screen.getAllByText('300 KB/s').length).toBeGreaterThan(0))
+    screen.getByText('恢复自动').click()
+    await waitFor(() => expect(screen.getAllByText('977 KB/s').length).toBeGreaterThan(0))
+  })
+
+  it('输出目录读视频压缩自己的设置，不受别的应用的 outputDir 影响', async () => {
+    getSettings.mockResolvedValue({ outputDir: 'F:\\other', compressOutputDir: 'E:\\compress' })
+    await pickVideo()
+    await waitFor(() => expect(screen.getByText(/E:\\compress/)).toBeInTheDocument())
+  })
+
+  it('拖进来的文件找回原目录，产物落回原处', async () => {
+    findOrigin.mockResolvedValue({ found: true, path: 'D:\\videos\\演示.mp4', dir: 'D:\\videos' })
+    pickFiles.mockResolvedValue({
+      paths: [{ path: 'C:/tmp/uploads/1-演示.mp4', name: '演示.mp4', size: 1024, uploaded: true }]
+    })
+    probe.mockResolvedValue(PROBE_INFO)
+    render(
+      <MemoryRouter>
+        <VideoCompress />
+      </MemoryRouter>
+    )
+    screen.getByLabelText('选择或拖入媒体文件').click()
+    await waitFor(() => expect(screen.getByText(/找到了，它原本在 D:\\videos/)).toBeInTheDocument())
+    expect(findOrigin).toHaveBeenCalledWith({ name: '演示.mp4', size: 1024 })
+  })
+
+  it('找不回原目录时说明产物落在下载文件夹，并给出系统对话框的出路', async () => {
+    findOrigin.mockResolvedValue({ found: false })
+    pickFiles.mockResolvedValue({
+      paths: [{ path: 'C:/tmp/uploads/1-演示.mp4', name: '演示.mp4', size: 1024, uploaded: true }]
+    })
+    probe.mockResolvedValue(PROBE_INFO)
+    render(
+      <MemoryRouter>
+        <VideoCompress />
+      </MemoryRouter>
+    )
+    screen.getByLabelText('选择或拖入媒体文件').click()
+    await waitFor(() => expect(screen.getByText(/拿不到它原来的目录/)).toBeInTheDocument())
+    expect(screen.getByText(/用系统对话框挑一次/)).toBeInTheDocument()
   })
 
   it('任务失败时在当前页面显示原因', async () => {

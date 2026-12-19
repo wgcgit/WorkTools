@@ -7,7 +7,7 @@ router.get('/', (req, res) => {
   res.json(loadSettings())
 })
 
-const ALLOWED = ['outputDir', 'quality', 'normalizeNumbers', 'terms', 'vad']
+const ALLOWED = ['outputDir', 'compressOutputDir', 'quality', 'normalizeNumbers', 'terms', 'vad']
 
 router.put('/', (req, res) => {
   const patch = {}

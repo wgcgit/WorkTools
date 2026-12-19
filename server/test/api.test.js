@@ -293,4 +293,22 @@ describe('视频压缩', () => {
     const res = await fetch(`${base}/api/thumbs/..%2F..%2Fsecret`)
     expect(res.status).toBe(400)
   })
+
+  it('找回原目录：找不到就说找不到，不瞎猜', async () => {
+    const res = await fetch(`${base}/api/media/find-origin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '根本不存在的文件-zzz.mp4', size: 123 })
+    })
+    expect((await res.json()).found).toBe(false)
+  })
+
+  it('找回原目录：缺文件名返回 400', async () => {
+    const res = await fetch(`${base}/api/media/find-origin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    })
+    expect(res.status).toBe(400)
+  })
 })

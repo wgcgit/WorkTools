@@ -1,5 +1,7 @@
 import express from 'express'
+import path from 'node:path'
 import { probe } from '../lib/ffmpeg.js'
+import { findOriginalFile } from '../lib/paths.js'
 
 const router = express.Router()
 
@@ -37,6 +39,22 @@ router.post('/probe', async (req, res) => {
     res.json(info)
   } catch (err) {
     res.status(400).json({ error: '文件无法解析，可能已损坏或受保护' })
+  }
+})
+
+/**
+ * 找回拖拽上传文件的原始位置。
+ * 浏览器不给真实路径，只能反查本机：按「文件名 + 大小」在常见目录里找，
+ * 命中唯一一个才返回（多个候选不敢猜）。
+ */
+router.post('/find-origin', async (req, res) => {
+  const { name, size } = req.body || {}
+  if (!name) return res.status(400).json({ error: '缺少文件名' })
+  try {
+    const found = await findOriginalFile(name, Number(size) || null)
+    res.json(found ? { found: true, path: found, dir: path.dirname(found) } : { found: false })
+  } catch (err) {
+    res.json({ found: false })
   }
 })
 

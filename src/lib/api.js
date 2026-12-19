@@ -37,6 +37,9 @@ export const api = {
   /** 探测媒体信息 */
   probe: (path) => req('/media/probe', { method: 'POST', body: JSON.stringify({ path }) }),
 
+  /** 找回拖拽上传的文件原本在哪（浏览器不给真实路径，只能反查） */
+  findOrigin: (payload) => req('/media/find-origin', { method: 'POST', body: JSON.stringify(payload) }),
+
   /** 视频转音频 */
   startConvert: (payload) => req('/jobs/convert', { method: 'POST', body: JSON.stringify(payload) }),
 
