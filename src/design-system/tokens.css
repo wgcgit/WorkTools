@@ -1,0 +1,85 @@
+/* ============================================
+   WorkTools Design System - Design Tokens
+   Premium Utilitarian Minimalism
+   ============================================ */
+
+:root {
+  /* === Typography === */
+  --font-display: 'Newsreader', 'Instrument Serif', 'Playfair Display', Georgia, serif;
+  --font-body: 'SF Pro Display', 'Geist Sans', 'Helvetica Neue', 'Switzer', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Geist Mono', 'SF Mono', 'JetBrains Mono', 'Fira Code', monospace;
+
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 32px;
+  --text-4xl: 40px;
+
+  --leading-tight: 1.1;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.6;
+
+  --tracking-tight: -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.05em;
+
+  /* === Color Palette - Warm Monochrome === */
+  --color-canvas: #FFFFFF;
+  --color-surface: #F9F9F8;
+  --color-surface-hover: #F7F6F3;
+  --color-border: #EAEAEA;
+  --color-border-strong: #D4D4D4;
+
+  --color-text: #111111;
+  --color-text-secondary: #787774;
+  --color-text-tertiary: #A8A8A8;
+
+  /* === Semantic Colors - Muted Pastels === */
+  --color-accent-red: #FDEBEC;
+  --color-accent-red-text: #9F2F2D;
+  --color-accent-blue: #E1F3FE;
+  --color-accent-blue-text: #1F6C9F;
+  --color-accent-green: #EDF3EC;
+  --color-accent-green-text: #346538;
+  --color-accent-yellow: #FBF3DB;
+  --color-accent-yellow-text: #956400;
+
+  /* === Button Colors === */
+  --color-button-primary: #111111;
+  --color-button-primary-hover: #333333;
+  --color-button-text: #FFFFFF;
+  --color-button-secondary-bg: transparent;
+  --color-button-secondary-hover: #F7F6F3;
+
+  /* === Spacing === */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* === Border Radius === */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 9999px;
+
+  /* === Shadows (Ultra-subtle) === */
+  --shadow-card: 0 2px 8px rgba(0,0,0,0.04);
+  --shadow-card-hover: 0 4px 12px rgba(0,0,0,0.06);
+  --shadow-dropdown: 0 4px 16px rgba(0,0,0,0.08);
+
+  /* === Transitions === */
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+  --transition-slow: 300ms ease;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}

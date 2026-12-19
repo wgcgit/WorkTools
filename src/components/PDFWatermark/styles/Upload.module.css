@@ -1,0 +1,82 @@
+/* ============================================
+   Upload Page Styles
+   Premium Utilitarian Minimalism
+   ============================================ */
+
+.container {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--space-16) var(--space-6);
+  animation: fadeInUp 600ms var(--ease-out-expo) forwards;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  margin-bottom: var(--space-10);
+}
+
+.backBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: none;
+  border: none;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  transition: color var(--transition-normal), background var(--transition-normal);
+}
+
+.backBtn:hover {
+  color: var(--color-text);
+  background: var(--color-surface-hover);
+}
+
+.backBtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.title {
+  flex: 1;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  color: var(--color-text);
+  letter-spacing: var(--tracking-tight);
+  margin-right: 80px;
+}
+
+.uploading {
+  text-align: center;
+  padding: var(--space-16) 0;
+}
+
+.uploadingText {
+  font-size: var(--text-base);
+  color: var(--color-text-secondary);
+  margin-top: var(--space-6);
+  font-family: var(--font-mono);
+}
+
+/* CSS Modules 会重写 animation-name，关键帧需在本文件声明，否则元素停留在 opacity: 0 */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dropZoneWrapper {
+  animation: fadeInUp 600ms var(--ease-out-expo) forwards;
+  animation-delay: 100ms;
+  opacity: 0;
+}

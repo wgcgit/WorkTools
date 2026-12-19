@@ -1,0 +1,20 @@
+# 仓库内统一用 LF，避免 Windows 上 CRLF 反复改动
+# （PowerShell 内嵌在 JS 字符串里的脚本也是 LF 最稳）
+* text=auto eol=lf
+
+# 这些确实需要 CRLF 的
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制，不做行尾转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.mp3 binary
+*.mp4 binary
+*.onnx binary
+*.exe binary
+*.dll binary
